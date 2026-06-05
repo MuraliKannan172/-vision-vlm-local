@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(dir \"C:\\\\Users\\\\Murali Kannan\\\\Workspace\\\\PI Agent\\\\pi\\\\VLM\" /b)",
+      "Bash(dir \"C:\\\\Users\\\\Murali Kannan\\\\Workspace\\\\PI Agent\\\\pi\\\\VLM\\\\public\" /b)"
+    ]
+  }
+}

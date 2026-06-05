@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vision VLM – Local Vision-Language Model Demo</title>
+  <style>
+    :root {
+      --glow: #CCFF00;
+      --glow-dim: rgba(204,255,0,0.07);
+      --glow-mid: rgba(204,255,0,0.12);
+      --glow-bright: rgba(204,255,0,0.25);
+      --glow-glass: rgba(204,255,0,0.06);
+      --bg-body: #eef3e6;
+      --bg-card: rgba(255,255,255,0.35);
+      --bg-card-strong: rgba(255,255,255,0.55);
+      --border-subtle: rgba(204,255,0,0.15);
+      --border-card: rgba(255,255,255,0.4);
+      --text-primary: #1a2e1a;
+      --text-dim: #4a6b4a;
+      --text-muted: rgba(60,90,60,0.45);
+      --glass-shadow: 0 8px 32px rgba(0,0,0,0.06), 0 1px 4px rgba(0,0,0,0.04);
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    body {
+      background: linear-gradient(135deg, #f0f5e8 0%, #e8f0dc 30%, #f5fae8 60%, #eaf0e0 100%);
+      background-attachment: fixed;
+      color: var(--text-primary);
+      display: flex; flex-direction: column;
+    }
+
+    /* ── glass card ── */
+    .glass {
+      background: var(--bg-card);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border-card);
+      border-radius: 16px;
+      box-shadow: var(--glass-shadow), inset 0 1px 0 rgba(255,255,255,0.5);
+      position: relative;
+    }
+    .glass::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.5), transparent);
+      border-radius: 16px 16px 0 0;
+      pointer-events: none;
+    }
+
+    /* ── header ── */
+    header.glass {
+      border-radius: 0;
+      background: rgba(255,255,255,0.55);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: none;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    header.glass::before { display: none; }
+    .inner {
+      max-width: 1240px; margin: 0 auto; padding: 10px 20px;
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+    }
+    .logo {
+      display: flex; align-items: center; gap: 10px;
+      font-size: 1.15rem; font-weight: 700; color: var(--text-primary);
+    }
+    .logo-icon {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: linear-gradient(135deg, var(--glow), #AADD00);
+      box-shadow: 0 0 18px var(--glow-bright);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .header-right { display: flex; align-items: center; gap: 10px; }
+
+    /* ── model select ── */
+    .model-select {
+      background: rgba(255,255,255,0.5);
+      border: 1px solid rgba(0,0,0,0.08);
+      color: var(--text-primary);
+      padding: 5px 12px; border-radius: 8px; font-size: 0.85rem;
+      outline: none; cursor: pointer;
+      transition: all 0.2s;
+    }
+    .model-select:focus { border-color: var(--glow); box-shadow: 0 0 0 3px var(--glow-dim); }
+    .model-select option { background: #f0f5e8; color: #1a2e1a; }
+
+    /* ── health dot ── */
+    .health-dot {
+      width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex-shrink: 0;
+      transition: background 0.3s, box-shadow 0.3s;
+    }
+
+    /* ── main layout ── */
+    main { flex: 1; min-height: 0; padding: 16px 20px 20px; }
+    .split {
+      max-width: 1240px; margin: 0 auto;
+      display: flex; gap: 16px; height: calc(100vh - 80px);
+      min-height: 520px;
+    }
+
+    /* ── left column ── */
+    .canvas-panel { flex: 1; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .canvas-wrap {
+      flex: 1; display: flex; align-items: center; justify-content: center;
+      padding: 12px; overflow: hidden;
+    }
+    canvas {
+      touch-action: none;
+      width: 100%; max-width: 800px;
+      aspect-ratio: 4/3; border-radius: 12px;
+      box-shadow: 0 0 40px var(--glow-dim), 0 0 80px rgba(204,255,0,0.03);
+    }
+
+    /* ── toolbar ── */
+    .toolbar {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 14px;
+      border-radius: 12px;
+    }
+    .toolbar button {
+      padding: 5px 13px; border-radius: 8px; font-size: 0.82rem; cursor: pointer;
+      border: 1px solid rgba(0,0,0,0.06);
+      background: rgba(255,255,255,0.6);
+      color: var(--text-primary);
+      transition: all 0.2s; white-space: nowrap;
+    }
+    .toolbar button:hover:not(:disabled) {
+      background: rgba(204,255,0,0.15);
+      border-color: rgba(204,255,0,0.3);
+    }
+    .toolbar button:disabled { opacity: 0.35; cursor: not-allowed; }
+    .toolbar button.primary {
+      background: linear-gradient(135deg, var(--glow), #AADD00);
+      color: #1a2e1a; font-weight: 600; border: none;
+      box-shadow: 0 0 16px var(--glow-bright), 0 2px 6px rgba(0,0,0,0.1);
+    }
+    .toolbar button.primary:hover {
+      box-shadow: 0 0 24px rgba(204,255,0,0.45), 0 2px 6px rgba(0,0,0,0.1);
+      transform: translateY(-1px);
+    }
+    .toolbar button.danger {
+      background: rgba(239,68,68,0.1); border-color: rgba(239,68,68,0.2); color: #b91c1c;
+    }
+    .toolbar button.danger:hover { background: rgba(239,68,68,0.2); }
+    .divider { width: 1px; height: 22px; background: rgba(0,0,0,0.08); }
+    .toolbar input[type="color"] {
+      width: 30px; height: 30px; border-radius: 8px; border: 1px solid rgba(0,0,0,0.1);
+      background: #fff; cursor: pointer; padding: 2px;
+    }
+    .toolbar input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+    .toolbar input[type="color"]::-webkit-color-swatch { border-radius: 5px; border: none; }
+    .toolbar label { display: flex; align-items: center; gap: 4px; font-size: 0.82rem; color: var(--text-dim); }
+    .toolbar input[type="range"] { accent-color: var(--glow); width: 80px; }
+
+    /* ── right column (chat) ── */
+    .chat-panel {
+      width: 420px; flex-shrink: 0;
+      display: flex; flex-direction: column;
+      border-radius: 16px; overflow: hidden;
+    }
+    .chat-header {
+      padding: 10px 16px; font-size: 0.85rem; font-weight: 600;
+      color: var(--text-primary);
+      border-bottom: 1px solid var(--border-subtle);
+      background: rgba(255,255,255,0.15);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .chat-messages {
+      flex: 1; overflow-y: auto; padding: 14px 14px 8px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .empty-state { text-align: center; color: var(--text-muted); font-size: 0.85rem; padding: 40px 20px; }
+
+    /* ── message row ── */
+    .msg-row { display: flex; gap: 10px; }
+    .msg-avatar {
+      width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.7rem; font-weight: 700;
+    }
+    .msg-avatar.user { background: rgba(204,255,0,0.2); color: #4a7a00; }
+    .msg-avatar.assistant { background: rgba(204,255,0,0.15); color: #4a7a00; }
+    .msg-body { flex: 1; min-width: 0; }
+    .msg-label { font-size: 0.7rem; color: var(--text-dim); margin-bottom: 4px; }
+    .msg-bubble {
+      border-radius: 12px; padding: 10px 14px;
+      font-size: 0.85rem; line-height: 1.5; word-break: break-word;
+      white-space: pre-wrap;
+    }
+    .msg-bubble.user {
+      background: rgba(204,255,0,0.08); border: 1px solid rgba(204,255,0,0.15);
+      color: var(--text-primary);
+    }
+    .msg-bubble.assistant {
+      background: rgba(255,255,255,0.35); border: 1px solid rgba(255,255,255,0.5);
+      color: var(--text-primary);
+    }
+    .msg-bubble img { max-width: 160px; border-radius: 8px; margin-bottom: 8px; border: 1px solid rgba(0,0,0,0.06); }
+
+    /* ── chat input ── */
+    .chat-input-area {
+      display: flex; gap: 8px; padding: 10px 14px;
+      border-top: 1px solid var(--border-subtle);
+      background: rgba(255,255,255,0.15);
+    }
+    .chat-input-area input {
+      flex: 1;
+      background: rgba(255,255,255,0.5);
+      border: 1px solid rgba(0,0,0,0.06);
+      border-radius: 10px; padding: 9px 14px; font-size: 0.85rem;
+      color: var(--text-primary); outline: none;
+      transition: all 0.2s;
+    }
+    .chat-input-area input:focus {
+      border-color: var(--glow);
+      box-shadow: 0 0 0 3px var(--glow-dim);
+    }
+    .chat-input-area input::placeholder { color: var(--text-muted); }
+    .chat-input-area input:disabled { opacity: 0.5; }
+
+    .chat-input-area button {
+      padding: 8px 18px; border-radius: 10px; font-size: 0.85rem; font-weight: 600;
+      cursor: pointer; border: none;
+      background: linear-gradient(135deg, var(--glow), #AADD00);
+      color: #1a2e1a;
+      box-shadow: 0 0 16px var(--glow-bright), 0 2px 6px rgba(0,0,0,0.1);
+      transition: all 0.2s;
+      white-space: nowrap;
+    }
+    .chat-input-area button:hover {
+      box-shadow: 0 0 24px rgba(204,255,0,0.45), 0 2px 6px rgba(0,0,0,0.1);
+      transform: translateY(-1px);
+    }
+    .chat-input-area button:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-shadow: none; }
+    .chat-input-area button.stop-btn {
+      background: rgba(239,68,68,0.85);
+      color: #fff;
+      box-shadow: 0 0 16px rgba(239,68,68,0.3);
+    }
+
+    /* ── scrollbar ── */
+    .chat-messages::-webkit-scrollbar { width: 5px; }
+    .chat-messages::-webkit-scrollbar-track { background: transparent; }
+    .chat-messages::-webkit-scrollbar-thumb { background: rgba(204,255,0,0.2); border-radius: 3px; }
+
+    /* ── responsive ── */
+    @media (max-width: 880px) {
+      .split { flex-direction: column; height: auto; }
+      .chat-panel { width: 100%; min-height: 400px; }
+      .canvas-wrap { padding: 8px; }
+    }
+
+    /* ── typing dots ── */
+    .typing-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--glow); animation: bounce 1.4s infinite both; display: inline-block; }
+    .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+    .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce {
+      0%, 80%, 100% { transform: translateY(0); }
+      40% { transform: translateY(-6px); }
+    }
+
+    /* ── subtle pattern overlay ── */
+    body::before {
+      content: '';
+      position: fixed;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      background:
+        radial-gradient(ellipse at 20% 50%, rgba(204,255,0,0.04) 0%, transparent 50%),
+        radial-gradient(ellipse at 80% 20%, rgba(204,255,0,0.03) 0%, transparent 40%),
+        radial-gradient(ellipse at 50% 80%, rgba(204,255,0,0.02) 0%, transparent 50%);
+      pointer-events: none;
+      z-index: -1;
+    }
+  </style>
+</head>
+<body>
+
+<header class="glass">
+  <div class="inner">
+    <div class="logo">
+      <div class="logo-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2a4a1a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"/>
+        </svg>
+      </div>
+      Vision VLM
+    </div>
+    <div class="header-right">
+      <label style="font-size:0.8rem;color:var(--text-dim);">Model:</label>
+      <select id="modelSelect" class="model-select">
+        <option value="gemma4:e4b">Gemma 4 E4B</option>
+        <option value="qwen3.5:9b">Qwen 3.5 9B</option>
+      </select>
+      <span id="healthIndicator" class="health-dot" style="background:#888;" title="Checking..."></span>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="split">
+
+    <!-- Left: Canvas -->
+    <div class="canvas-panel">
+      <div class="canvas-wrap glass">
+        <canvas id="canvas" width="800" height="600"></canvas>
+      </div>
+      <div class="toolbar glass">
+        <button id="undoBtn" onclick="undoStroke()" disabled title="Undo (Ctrl+Z)">Undo</button>
+        <button id="backBtn" onclick="backToSaved()" disabled title="Revert to original">Back</button>
+        <button class="danger" onclick="clearAll()">Clear All</button>
+        <button onclick="newImage()">New Image</button>
+        <span class="divider"></span>
+        <input type="color" id="colorPicker" value="#000000" onchange="updateColor()" title="Brush color">
+        <label>Size <input type="range" id="brushSize" min="1" max="24" value="3" oninput="updateBrushSize()"></label>
+        <span id="brushSizeLabel" style="font-size:0.75rem;min-width:16px;">3</span>
+        <span class="divider"></span>
+        <input type="file" id="fileInput" accept="image/png,image/jpeg,image/jpg" onchange="handleFileUpload(this)" hidden>
+        <button class="primary" onclick="document.getElementById('fileInput').click()">Upload Image</button>
+      </div>
+    </div>
+
+    <!-- Right: Chat -->
+    <div class="chat-panel glass" style="display:flex;flex-direction:column;">
+      <div class="chat-header">
+        <span>Chat</span>
+        <button id="clearChatBtn" onclick="clearChat()" title="Clear chat history" style="background:none;border:1px solid rgba(0,0,0,0.08);border-radius:8px;padding:3px 10px;font-size:0.75rem;cursor:pointer;color:var(--text-dim);transition:all 0.2s;" onmouseover="this.style.background='rgba(239,68,68,0.1)';this.style.borderColor='rgba(239,68,68,0.3)';this.style.color='#b91c1c'" onmouseout="this.style.background='none';this.style.borderColor='rgba(0,0,0,0.08)';this.style.color='var(--text-dim)'">Clear Chat</button>
+      </div>
+      <div id="chatMessages" class="chat-messages">
+        <div class="empty-state">Draw or upload an image,<br>then ask a question.</div>
+      </div>
+      <div class="chat-input-area">
+        <input id="chatInput" type="text" placeholder="Ask about the canvas..." onkeydown="if(event.key==='Enter')sendMessage()">
+        <button id="sendBtn" onclick="sendMessage()">Send</button>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<script>
+// ─────────────────── State ───────────────────
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+let isDrawing = false;
+let lastX = 0, lastY = 0;
+
+let strokes = [];
+let currentStroke = null;
+
+let currentColor = '#000000';
+let currentBrushSize = 3;
+
+let backgroundImage = null;
+let savedBackground = null;
+
+const MAX_SEND_DIM = 1024;
+let activeStreamAbort = null;
+
+// ─────────────────── Init ───────────────────
+function initCanvas() {
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  savedBackground = canvas.toDataURL();
+  strokes = [];
+  backgroundImage = null;
+  currentStroke = null;
+  updateButtons();
+}
+
+initCanvas();
+
+// ─────────────────── Drawing ───────────────────
+function getCanvasCoords(e) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  let clientX, clientY;
+  if (e.touches) {
+    clientX = e.touches[0].clientX;
+    clientY = e.touches[0].clientY;
+  } else {
+    clientX = e.clientX;
+    clientY = e.clientY;
+  }
+  return {
+    x: (clientX - rect.left) * scaleX,
+    y: (clientY - rect.top) * scaleY
+  };
+}
+
+function startDrawing(e) {
+  e.preventDefault();
+  isDrawing = true;
+  const coords = getCanvasCoords(e);
+  lastX = coords.x;
+  lastY = coords.y;
+  currentStroke = { points: [{ x: lastX, y: lastY }], color: currentColor, size: currentBrushSize };
+}
+
+function draw(e) {
+  if (!isDrawing || !currentStroke) return;
+  e.preventDefault();
+  const coords = getCanvasCoords(e);
+  const x = coords.x, y = coords.y;
+
+  ctx.beginPath();
+  ctx.moveTo(lastX, lastY);
+  ctx.lineTo(x, y);
+  ctx.strokeStyle = currentStroke.color;
+  ctx.lineWidth = currentStroke.size;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  currentStroke.points.push({ x, y });
+  lastX = x;
+  lastY = y;
+}
+
+function stopDrawing() {
+  if (!isDrawing) return;
+  isDrawing = false;
+  if (currentStroke && currentStroke.points.length > 0) {
+    strokes.push(currentStroke);
+  }
+  currentStroke = null;
+  updateButtons();
+}
+
+canvas.addEventListener('mousedown', startDrawing);
+canvas.addEventListener('mousemove', draw);
+canvas.addEventListener('mouseup', stopDrawing);
+canvas.addEventListener('mouseleave', stopDrawing);
+canvas.addEventListener('touchstart', startDrawing, { passive: false });
+canvas.addEventListener('touchmove', draw, { passive: false });
+canvas.addEventListener('touchend', stopDrawing);
+
+// ─────────────────── Brush ───────────────────
+function updateColor() {
+  currentColor = document.getElementById('colorPicker').value;
+}
+function updateBrushSize() {
+  const slider = document.getElementById('brushSize');
+  const label = document.getElementById('brushSizeLabel');
+  currentBrushSize = parseInt(slider.value);
+  label.textContent = currentBrushSize;
+}
+
+// ─────────────────── Redraw ───────────────────
+function redrawAll() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (backgroundImage) {
+    ctx.drawImage(backgroundImage, 0, 0, canvas.width, canvas.height);
+  } else {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  for (const stroke of strokes) {
+    drawStroke(stroke);
+  }
+  if (currentStroke) {
+    drawStroke(currentStroke);
+  }
+}
+
+function drawStroke(stroke) {
+  ctx.beginPath();
+  ctx.moveTo(stroke.points[0].x, stroke.points[0].y);
+  for (let i = 1; i < stroke.points.length; i++) {
+    ctx.lineTo(stroke.points[i].x, stroke.points[i].y);
+  }
+  ctx.strokeStyle = stroke.color;
+  ctx.lineWidth = stroke.size;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+}
+
+// ─────────────────── Actions ───────────────────
+function undoStroke() {
+  if (strokes.length === 0) return;
+  strokes.pop();
+  redrawAll();
+  updateButtons();
+}
+
+function backToSaved() {
+  if (!savedBackground) return;
+  const img = new Image();
+  img.onload = () => {
+    strokes = [];
+    backgroundImage = img;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    updateButtons();
+  };
+  img.src = savedBackground;
+}
+
+function clearAll() {
+  if (strokes.length === 0 && !backgroundImage) return;
+  strokes = [];
+  redrawAll();
+  updateButtons();
+}
+
+function newImage() {
+  backgroundImage = null;
+  strokes = [];
+  currentStroke = null;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  savedBackground = canvas.toDataURL();
+  updateButtons();
+}
+
+function handleFileUpload(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(canvas.width / img.width, canvas.height / img.height);
+      const w = img.width * scale;
+      const h = img.height * scale;
+      const x = (canvas.width - w) / 2;
+      const y = (canvas.height - h) / 2;
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, x, y, w, h);
+
+      const offscreen = document.createElement('canvas');
+      offscreen.width = canvas.width;
+      offscreen.height = canvas.height;
+      const offCtx = offscreen.getContext('2d');
+      offCtx.fillStyle = '#FFFFFF';
+      offCtx.fillRect(0, 0, offscreen.width, offscreen.height);
+      offCtx.drawImage(img, x, y, w, h);
+      backgroundImage = offscreen;
+      strokes = [];
+      savedBackground = canvas.toDataURL();
+      updateButtons();
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+  input.value = '';
+}
+
+function clearChat() {
+  const container = document.getElementById('chatMessages');
+  container.innerHTML = '';
+  const empty = document.createElement('div');
+  empty.className = 'empty-state';
+  empty.innerHTML = 'Draw or upload an image,<br>then ask a question.';
+  container.appendChild(empty);
+  // Cancel any active stream
+  if (activeStreamAbort) {
+    activeStreamAbort.abort();
+    activeStreamAbort = null;
+    finalizeStreamingMessage();
+    setInputEnabled(true);
+  }
+}
+
+function updateButtons() {
+  document.getElementById('undoBtn').disabled = strokes.length === 0;
+  document.getElementById('backBtn').disabled = (
+    !savedBackground ||
+    (strokes.length === 0 && !backgroundImage) ||
+    canvas.toDataURL() === savedBackground
+  );
+}
+
+// ─────────────────── Canvas to send ───────────────────
+function getCanvasForSend() {
+  const srcW = canvas.width;
+  const srcH = canvas.height;
+  let w = srcW, h = srcH;
+
+  if (w > MAX_SEND_DIM || h > MAX_SEND_DIM) {
+    const scale = Math.min(MAX_SEND_DIM / w, MAX_SEND_DIM / h);
+    w = Math.round(w * scale);
+    h = Math.round(h * scale);
+  }
+
+  const offscreen = document.createElement('canvas');
+  offscreen.width = w;
+  offscreen.height = h;
+  const offCtx = offscreen.getContext('2d');
+  offCtx.drawImage(canvas, 0, 0, w, h);
+  // Use JPEG for smaller payload with Ollama
+  const dataUrl = offscreen.toDataURL('image/jpeg', 0.85);
+  console.log('[frontend] image size:', dataUrl.length, 'bytes, dims:', w, 'x', h);
+  return dataUrl;
+}
+
+// ─────────────────── Chat ───────────────────
+function addMessage(role, text, modelName, imageDataUrl) {
+  const container = document.getElementById('chatMessages');
+  const empty = container.querySelector('.empty-state');
+  if (empty) empty.remove();
+
+  const row = document.createElement('div');
+  row.className = 'msg-row';
+
+  const avatar = document.createElement('div');
+  avatar.className = 'msg-avatar ' + (role === 'user' ? 'user' : 'assistant');
+  avatar.textContent = role === 'user' ? 'U' : 'A';
+
+  const body = document.createElement('div');
+  body.className = 'msg-body';
+
+  const label = document.createElement('div');
+  label.className = 'msg-label';
+  label.textContent = role === 'user' ? 'You' : (modelName || 'Assistant');
+
+  const bubble = document.createElement('div');
+  bubble.className = 'msg-bubble ' + role;
+
+  if (imageDataUrl) {
+    const img = document.createElement('img');
+    img.src = imageDataUrl;
+    bubble.appendChild(img);
+  }
+
+  const p = document.createElement('p');
+  p.textContent = text;
+  bubble.appendChild(p);
+
+  body.appendChild(label);
+  body.appendChild(bubble);
+  row.appendChild(avatar);
+  row.appendChild(body);
+  container.appendChild(row);
+
+  container.scrollTop = container.scrollHeight;
+}
+
+let streamingP = null;
+let streamingBubble = null;
+
+function addStreamingBubble() {
+  const container = document.getElementById('chatMessages');
+  const empty = container.querySelector('.empty-state');
+  if (empty) empty.remove();
+
+  const row = document.createElement('div');
+  row.id = 'streamingMsg';
+  row.className = 'msg-row';
+
+  const avatar = document.createElement('div');
+  avatar.className = 'msg-avatar assistant';
+  avatar.textContent = 'A';
+
+  const body = document.createElement('div');
+  body.className = 'msg-body';
+
+  const label = document.createElement('div');
+  label.className = 'msg-label';
+  label.textContent = document.getElementById('modelSelect').selectedOptions[0].textContent;
+
+  streamingBubble = document.createElement('div');
+  streamingBubble.className = 'msg-bubble assistant';
+
+  streamingP = document.createElement('p');
+  streamingBubble.appendChild(streamingP);
+
+  body.appendChild(label);
+  body.appendChild(streamingBubble);
+  row.appendChild(avatar);
+  row.appendChild(body);
+  container.appendChild(row);
+
+  container.scrollTop = container.scrollHeight;
+}
+
+function finalizeStreamingMessage() {
+  const el = document.getElementById('streamingMsg');
+  if (el) el.removeAttribute('id');
+  streamingP = null;
+  streamingBubble = null;
+}
+
+async function sendMessage() {
+  const input = document.getElementById('chatInput');
+  const sendBtn = document.getElementById('sendBtn');
+  const prompt = input.value.trim();
+  if (!prompt) return;
+
+  if (activeStreamAbort) {
+    activeStreamAbort.abort();
+    activeStreamAbort = null;
+    finalizeStreamingMessage();
+    setInputEnabled(true);
+    return;
+  }
+
+  const model = document.getElementById('modelSelect').value;
+  const imageDataUrl = getCanvasForSend();
+
+  input.value = '';
+  setInputEnabled(false);
+  setButtonToStop();
+
+  addMessage('user', prompt, null, imageDataUrl);
+  addStreamingBubble();
+
+  const controller = new AbortController();
+  activeStreamAbort = controller;
+
+  try {
+    const res = await fetch('/ask-stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageBase64: imageDataUrl, prompt, model }),
+      signal: controller.signal
+    });
+
+    if (!res.ok) {
+      try {
+        const data = await res.json();
+        displayStreamError(data.error || 'Server error ' + res.status);
+      } catch {
+        displayStreamError('Server error ' + res.status);
+      }
+      return;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let fullText = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const events = buffer.split('\n\n');
+      buffer = events.pop() || '';
+
+      for (const event of events) {
+        if (!event.startsWith('data: ')) continue;
+        const data = event.slice(6);
+
+        if (data === '[DONE]') {
+          finalizeStreamingMessage();
+          activeStreamAbort = null;
+          setInputEnabled(true);
+          return;
+        }
+
+        try {
+          const parsed = JSON.parse(data);
+          if (parsed.error) {
+            displayStreamError(parsed.error);
+            return;
+          }
+          if (parsed.token) {
+            fullText += parsed.token;
+            if (streamingP) {
+              streamingP.textContent = fullText;
+              document.getElementById('chatMessages').scrollTop =
+                document.getElementById('chatMessages').scrollHeight;
+            }
+          }
+        } catch {}
+      }
+    }
+
+    finalizeStreamingMessage();
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      if (streamingP && streamingP.textContent) {
+        finalizeStreamingMessage();
+      } else {
+        const el = document.getElementById('streamingMsg');
+        if (el) el.remove();
+        streamingP = null;
+        streamingBubble = null;
+      }
+    } else {
+      console.error('[frontend] fetch error:', err);
+      displayStreamError('Cannot connect to server. Restart with: node server.js');
+    }
+  }
+
+  activeStreamAbort = null;
+  setInputEnabled(true);
+}
+
+function displayStreamError(message) {
+  console.error('[frontend] stream error:', message);
+  if (streamingP) {
+    streamingP.textContent = 'Error: ' + message;
+    streamingP.style.color = '#c0392b';
+  } else {
+    addMessage('assistant', 'Error: ' + message, document.getElementById('modelSelect').selectedOptions[0].textContent);
+  }
+  finalizeStreamingMessage();
+  activeStreamAbort = null;
+  setInputEnabled(true);
+}
+
+function setInputEnabled(enabled) {
+  const input = document.getElementById('chatInput');
+  const sendBtn = document.getElementById('sendBtn');
+  input.disabled = !enabled;
+  if (enabled) {
+    sendBtn.textContent = 'Send';
+    sendBtn.className = '';
+    sendBtn.classList.remove('stop-btn');
+    sendBtn.disabled = false;
+    input.focus();
+  }
+}
+
+function setButtonToStop() {
+  const sendBtn = document.getElementById('sendBtn');
+  sendBtn.disabled = false;
+  sendBtn.textContent = 'Stop';
+  sendBtn.className = 'stop-btn';
+}
+
+// ─────────────────── Health check ───────────────────
+async function checkHealth() {
+  const indicator = document.getElementById('healthIndicator');
+  try {
+    const res = await fetch('/health');
+    const data = await res.json();
+    if (data.status === 'ok') {
+      indicator.style.background = '#5cff00';
+      indicator.style.boxShadow = '0 0 8px #5cff00';
+      indicator.title = 'Ollama connected – ' + data.available.length + ' model(s)';
+    } else {
+      indicator.style.background = '#ffaa00';
+      indicator.style.boxShadow = '0 0 8px #ffaa00';
+      indicator.title = data.error || 'Ollama unavailable';
+    }
+  } catch {
+    indicator.style.background = '#ff3333';
+    indicator.style.boxShadow = '0 0 8px #ff3333';
+    indicator.title = 'Backend offline';
+  }
+}
+
+// ─────────────────── Keyboard shortcuts ───────────────────
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key === 'z') {
+    e.preventDefault();
+    undoStroke();
+  }
+  if (e.key === 'Escape' && activeStreamAbort) {
+    e.preventDefault();
+    activeStreamAbort.abort();
+    activeStreamAbort = null;
+    finalizeStreamingMessage();
+    setInputEnabled(true);
+  }
+});
+
+// ─────────────────── Init ───────────────────
+checkHealth();
+setInterval(checkHealth, 30000);
+initCanvas();
+</script>
+
+</body>
+</html>
